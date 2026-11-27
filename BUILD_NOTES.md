@@ -100,3 +100,12 @@ the Cartagena siege, Shenzhou-24 — are not repeated.
   line or runs outside its box. (The first render had the ticker
   running past its band; one item was cut and the line height reduced,
   then re-verified.)
+- Round 2 fix: the first submission (01a21a7c) was rejected by the
+  server's run_completes check — the grader runs the program with the
+  repository mounted read-only, so saving a copy next to main.py
+  raised PermissionError and the program exited 1. main.py now treats
+  the repo-dir copy as best-effort (ignored on OSError) and always
+  writes the output copy under MAKEFUN_OUTPUT_DIR; verified by
+  running it as user nobody against a read-only copy of the repo,
+  exit 0, with /output/entry.png byte-identical to the local build
+  (sha256 e13490d2deee0640f990cad043018c3332165e33268e1723c011790ac783af82).

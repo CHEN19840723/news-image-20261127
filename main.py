@@ -31,7 +31,13 @@ def file_digest(path):
 
 
 def build_entry():
-    """Render and save both copies; return (path, size, digest)."""
+    """Render and save the entry; return (path, size, digest).
+
+    The output copy under MAKEFUN_OUTPUT_DIR is the entry: the
+    grading sandbox mounts the repository read-only, so the copy
+    next to this file is best-effort only and a read-only checkout
+    must not fail the run.
+    """
     here = os.path.dirname(os.path.abspath(__file__))
     target = os.environ.get("MAKEFUN_OUTPUT_DIR", "/output")
     os.makedirs(target, exist_ok=True)
@@ -44,20 +50,27 @@ def build_entry():
             f"expected {EXPECTED_SIDE}x{EXPECTED_SIDE}"
         )
 
-    nearby = os.path.join(here, "entry.png")
     shipped = os.path.join(target, "entry.png")
-    picture.save(nearby)
     picture.save(shipped)
 
-    if file_digest(nearby) != file_digest(shipped):
-        raise SystemExit("FAIL: local and output copies differ")
+    nearby = os.path.join(here, "entry.png")
+    try:
+        picture.save(nearby)
+    except OSError:
+        nearby = None
 
-    size = os.path.getsize(nearby)
+    if nearby is not None:
+        if file_digest(nearby) != file_digest(shipped):
+            raise SystemExit("FAIL: local and output copies differ")
+        size = os.path.getsize(nearby)
+    else:
+        size = os.path.getsize(shipped)
+
     if size > SIZE_LIMIT:
         raise SystemExit(
             f"FAIL: entry.png is {size} bytes, over 1 MiB limit"
         )
-    return nearby, size, file_digest(nearby)
+    return shipped, size, file_digest(shipped)
 
 
 def main():
