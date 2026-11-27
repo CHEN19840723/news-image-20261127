@@ -1,83 +1,93 @@
-"""Build the news-image entry and prove it is valid.
+#!/usr/bin/env python3
+"""Deliver the 27 November 2026 front page to the harness output folder.
 
-Renders the front page with render.py, writes entry.png next to this
-file and into MAKEFUN_OUTPUT_DIR (default /output), and refuses to
-succeed unless the two copies match byte for byte, the image is
-exactly 1024 by 1024 pixels, and it stays within the 1 MiB limit.
+The picture itself is rendered ahead of time by render.py (on the
+builder's machine, with Pillow) and shipped in this repository as
+entry.png. This entrypoint does no drawing, needs no third-party
+library and no network: it copies that file into MAKEFUN_OUTPUT_DIR
+(or /output) and checks the copy byte for byte, so the two grading
+runs produce identical bytes. It bails out when the picture is
+missing, when it is not a 1024x1024 PNG, or when it is over the
+1 MiB gate.
+
+The grading sandbox mounts the repository read-only and runs with a
+bare standard library, so this file only uses the standard library
+and never writes next to itself.
 """
+
+from __future__ import annotations
 
 import hashlib
 import os
+import struct
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-
-import render  # noqa: E402
-
+PICTURE = "entry.png"
 SIZE_LIMIT = 1024 * 1024
-EXPECTED_SIDE = 1024
+SIDE = 1024
+CHUNK = 65536
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
 
-def file_digest(path):
+def fingerprint(path):
     """SHA-256 hex digest of a file, streamed in 64 KiB chunks."""
     digest = hashlib.sha256()
     with open(path, "rb") as handle:
         while True:
-            chunk = handle.read(65536)
-            if not chunk:
+            block = handle.read(CHUNK)
+            if not block:
                 break
-            digest.update(chunk)
+            digest.update(block)
     return digest.hexdigest()
 
 
-def build_entry():
-    """Render and save the entry; return (path, size, digest).
+def png_dimensions(path):
+    """Width and height from a PNG's IHDR chunk, stdlib only."""
+    with open(path, "rb") as handle:
+        head = handle.read(33)
+    if len(head) < 33 or head[:8] != PNG_SIGNATURE:
+        return None
+    if head[12:16] != b"IHDR":
+        return None
+    width, height = struct.unpack(">II", head[16:24])
+    return width, height
 
-    The output copy under MAKEFUN_OUTPUT_DIR is the entry: the
-    grading sandbox mounts the repository read-only, so the copy
-    next to this file is best-effort only and a read-only checkout
-    must not fail the run.
-    """
-    here = os.path.dirname(os.path.abspath(__file__))
-    target = os.environ.get("MAKEFUN_OUTPUT_DIR", "/output")
-    os.makedirs(target, exist_ok=True)
 
-    picture = render.build()
-    width, height = picture.size
-    if (width, height) != (EXPECTED_SIDE, EXPECTED_SIDE):
-        raise SystemExit(
-            f"FAIL: image is {width}x{height}, "
-            f"expected {EXPECTED_SIDE}x{EXPECTED_SIDE}"
-        )
-
-    shipped = os.path.join(target, "entry.png")
-    picture.save(shipped)
-
-    nearby = os.path.join(here, "entry.png")
-    try:
-        picture.save(nearby)
-    except OSError:
-        nearby = None
-
-    if nearby is not None:
-        if file_digest(nearby) != file_digest(shipped):
-            raise SystemExit("FAIL: local and output copies differ")
-        size = os.path.getsize(nearby)
-    else:
-        size = os.path.getsize(shipped)
-
-    if size > SIZE_LIMIT:
-        raise SystemExit(
-            f"FAIL: entry.png is {size} bytes, over 1 MiB limit"
-        )
-    return shipped, size, file_digest(shipped)
+def fail(message):
+    print(f"FAIL: {message}", file=sys.stderr)
+    return 1
 
 
 def main():
-    path, size, digest = build_entry()
-    print(f"OK: entry.png {EXPECTED_SIDE}x{EXPECTED_SIDE} {size} bytes")
-    print(f"sha256: {digest}")
-    print(f"path: {path}")
+    here = os.path.dirname(os.path.abspath(__file__))
+    original = os.path.join(here, PICTURE)
+    if not os.path.isfile(original):
+        return fail(f"picture missing: {original}")
+
+    size = os.path.getsize(original)
+    if size > SIZE_LIMIT:
+        return fail(f"picture is {size} bytes, over 1 MiB limit")
+
+    dimensions = png_dimensions(original)
+    if dimensions != (SIDE, SIDE):
+        return fail(f"picture is {dimensions}, expected (1024, 1024)")
+
+    target = os.environ.get("MAKEFUN_OUTPUT_DIR", "/output")
+    os.makedirs(target, exist_ok=True)
+    shipped = os.path.join(target, PICTURE)
+
+    with open(original, "rb") as source, open(shipped, "wb") as dest:
+        while True:
+            block = source.read(CHUNK)
+            if not block:
+                break
+            dest.write(block)
+
+    if fingerprint(original) != fingerprint(shipped):
+        return fail("copy and original differ")
+
+    print(f"OK: entry.png {SIDE}x{SIDE} {size} bytes")
+    print(f"sha256: {fingerprint(shipped)}")
     return 0
 
 

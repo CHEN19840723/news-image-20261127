@@ -13,11 +13,19 @@ A one-page newspaper front page built from reports published by Friday morning, 
 ## Run it
 
 ```sh
-python3 main.py            # writes /output/entry.png
+python3 render.py              # draws entry.png (needs Pillow, builder-side only)
+python3 main.py                # copies entry.png to /output/entry.png
 MAKEFUN_OUTPUT_DIR=out python3 main.py
 ```
 
-`main.py` builds the image with `render.py` (Pillow), saves it next to itself and to the output directory, and fails loudly unless the two copies are byte-identical (sha256), exactly 1024×1024, and no larger than 1 MiB. Run it twice and the two outputs have the same sha256.
+`render.py` draws the front page with Pillow on the builder's machine.
+`main.py` is the entry program: it uses only the standard library, copies
+the committed `entry.png` into the output directory, and fails loudly
+unless the copy is byte-identical (sha256), the picture is a 1024×1024
+PNG, and it is no larger than 1 MiB. It never draws and never writes
+next to itself, because the grading sandbox mounts the repository
+read-only and runs with a bare standard library. Run it twice and the
+two outputs have the same sha256.
 
 ## Files
 
